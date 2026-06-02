@@ -14,8 +14,8 @@ const downloadMonthlyStatement = async (req, res) => {
             return res.status(404).json({ status: false, message: 'No bills found for this month', data: null });
         }
 
-        res.setHeader('Content-Type', 'text/csv');
-        res.setHeader('Content-Disposition', `attachment; filename="statement-${month}.csv"`);
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', `attachment; filename="statement-${month}.xlsx"`);
         res.status(200).send(csv);
     } catch (error) {
         console.error(error);

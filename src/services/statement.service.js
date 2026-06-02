@@ -1,7 +1,11 @@
-const { Parser } = require('json2csv');
+const ExcelJS = require('exceljs');
 const billModel = require('../models/bill.model');
 const StatementLog = require('../models/statementLog.model');
 const { sendEmail } = require('./email.sevices');
+
+const HEADER_COLOR = '2563EB';   // blue
+const HOME_COLOR   = '1E40AF';   // dark blue
+const ALT_ROW      = 'DBEAFE';   // light blue alternate row
 
 const generateMonthlyStatementCSV = async (ownerId, month) => {
     const bills = await billModel
@@ -12,27 +16,68 @@ const generateMonthlyStatementCSV = async (ownerId, month) => {
         });
 
     const ownerBills = bills.filter(b => b.tenant && b.tenant.home && String(b.tenant.home.owner) === String(ownerId));
-
     if (ownerBills.length === 0) return null;
 
-    const rows = ownerBills.map(b => ({
-        userId: b.tenant.unit || String(b.tenant._id),
-        name: b.tenant.name,
-        date: `${month}-07`,
-        totalDue: b.totalDue,
-        receivedAmount: '',
-    }));
+    // Group by home
+    const homes = {};
+    for (const b of ownerBills) {
+        const homeId = String(b.tenant.home._id);
+        if (!homes[homeId]) homes[homeId] = { name: b.tenant.home.name, bills: [] };
+        homes[homeId].bills.push(b);
+    }
 
-    const fields = [
-        { label: 'userId', value: 'userId' },
-        { label: 'name', value: 'name' },
-        { label: 'date', value: 'date' },
-        { label: 'total', value: 'totalDue' },
-        { label: 'receivedAmount', value: 'receivedAmount' },
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Statement');
+
+    const COLS = 6;
+    sheet.columns = [
+        { width: 28 }, // Id
+        { width: 22 }, // Unit
+        { width: 18 }, // Name
+        { width: 14 }, // Date
+        { width: 14 }, // Total
+        { width: 18 }, // Received Amount
     ];
 
-    const parser = new Parser({ fields });
-    return parser.parse(rows);
+    // ── Header row ──────────────────────────────────────────────
+    const headerRow = sheet.addRow(['Id', 'Unit', 'Name', 'Date', 'Total', 'Received Amount']);
+    headerRow.height = 22;
+    headerRow.eachCell(cell => {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: `FF${HEADER_COLOR}` } };
+        cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
+        cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        cell.border = { bottom: { style: 'thin', color: { argb: 'FFFFFFFF' } } };
+    });
+
+    for (const home of Object.values(homes)) {
+        // ── Home name row (merged across all columns) ────────────
+        sheet.addRow([]);  // blank spacer
+        const homeRowNum = sheet.lastRow.number + 1;
+        const homeRow = sheet.addRow([home.name]);
+        homeRow.height = 20;
+        sheet.mergeCells(homeRowNum, 1, homeRowNum, COLS);
+        homeRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: `FF${ALT_ROW}` } };
+        homeRow.getCell(1).font = { bold: true, color: { argb: 'FF1E40AF' }, size: 12 };
+        homeRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
+
+        // ── Tenant rows ──────────────────────────────────────────
+        home.bills.forEach((b, i) => {
+            const row = sheet.addRow([
+                String(b.tenant._id),
+                b.tenant.unit || '',
+                b.tenant.name || '',
+                `${month}-07`,
+                b.remainingBalance,
+                '',
+            ]);
+            row.height = 18;
+            row.eachCell(cell => {
+                cell.alignment = { vertical: 'middle' };
+            });
+        });
+    }
+
+    return await workbook.xlsx.writeBuffer();
 };
 
 const sendStatementEmail = async ({ owner, month, targetEmail, trigger = 'manual' }) => {
@@ -64,7 +109,7 @@ const sendStatementEmail = async ({ owner, month, targetEmail, trigger = 'manual
             targetEmail,
             `Rent Statement — ${month}`,
             html,
-            [{ filename: `statement-${month}.csv`, content: Buffer.from(csv).toString('base64') }]
+            [{ filename: `statement-${month}.xlsx`, content: Buffer.from(csv).toString('base64') }]
         );
 
         await StatementLog.create({
