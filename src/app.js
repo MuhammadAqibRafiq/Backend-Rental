@@ -5,6 +5,7 @@ const authRoutes = require('./routes/auth.routes');
 const homeRoutes = require('./routes/home.routes');
 const tenantRoutes = require('./routes/tenant.routes');
 const billRoutes = require('./routes/bill.routes');
+const statementRoutes = require('./routes/statement.routes');
 
 const app = express();
 
@@ -14,5 +15,6 @@ app.use('/api/auth', authRoutes);
 app.use('/api/homes', homeRoutes);
 app.use('/api/tenants', tenantRoutes);
 app.use('/api/bills', billRoutes);
+app.use('/api/statement', statementRoutes);
 
 module.exports = app;
