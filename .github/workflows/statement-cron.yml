@@ -1,0 +1,22 @@
+name: Statement auto-send
+
+on:
+  schedule:
+    # 03:00 UTC = 08:00 Pakistan time
+    - cron: '0 3 * * *'
+  workflow_dispatch: # allows a manual run from the Actions tab
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake Render and send due statements
+        env:
+          API_URL: ${{ secrets.API_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          # Render's free plan can take ~1 minute to wake up, so allow a long timeout and retries.
+          curl --fail-with-body --silent --show-error \
+            --max-time 180 --retry 3 --retry-delay 30 --retry-all-errors \
+            -X POST "$API_URL/api/cron/statements" \
+            -H "x-cron-secret: $CRON_SECRET"
